@@ -1,9 +1,9 @@
-/* Game Night, VERSION='1.0.6' */
+/* Game Night, VERSION='1.0.7' */
 /* ---------- state and saving ---------- */
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const newSetup=k=>{const D=GAMES[k];return{names:Array(D.n0).fill(''),dealer:0,teams:D.teams?D.teams(D.n0)[0][0]:0,opts:{...D.def}}};
 let S={people:null,games:{},page:'home',view:'play',cur:{},setup:{},edit:null,ed:null};
-let calc=null,force=false,toastT=0,ask=null,undoFn=null,saveOk=true;
+let drawer=false,drawn=false,calc=null,force=false,toastT=0,ask=null,undoFn=null,saveOk=true;
 const store=()=>{try{localStorage.setItem(KEY,JSON.stringify(S));saveOk=true}catch(e){saveOk=false}};
 const touch=g=>{g.upd=Math.max(Date.now(),(g.upd||0)+1);store()};
 /* scores from the original Five Crowns app move across the first time this opens */
@@ -23,10 +23,12 @@ const ctx=()=>{const g=G();if(!g)return null;const e=S.edit!=null&&g.rounds[S.ed
 
 /* ---------- views ---------- */
 function homeView(){
-  return `<header class="top"><h1>Game night</h1><p class="soft">What are you playing?</p></header>${Object.entries(GAMES).map(([k,d])=>{const g=all(k).find(g=>!g.done);return `<button class="box" data-g="${k}" data-a="enter" data-k="${k}"><span><span><span class="big">${d.name}</span><small>${g?`${d.now(g)}. ${g.rounds.length?`${esc(list(winners(g)))} ${winners(g).length>1?'lead':'leads'}`:'Ready to start'}`:d.line}</small></span>${ART[k]}</span></button>`}).join('')}
-  <div class="in" style="padding-top:26px"><h2 style="margin-top:0">Saved on this phone</h2><div class="acts" style="margin-top:0"><button class="bad" data-a="cleargames" ${all().length?'':'disabled'}>Clear all saved games</button><button class="bad" data-a="clearpeople" ${S.people?.length?'':'disabled'}>Clear recent players</button></div>
-  <details style="margin-top:10px"><summary>Back up or move your scores</summary><p class="soft"><small>Scores stay in this app on this phone. Save a backup before you delete the app, change its web address or switch phones, then restore it there.</small></p><div class="acts"><button data-a="backup" ${all().length?'':'disabled'}>Save a backup</button><button data-a="restore">Restore a backup</button></div></details>
-  <div class="acts"><button data-a="update">Check for updates</button></div><p class="soft" style="margin-top:12px"><small><span id="off">${offTxt()}</span>${saveOk?'':'This browser is blocking saves, so scores last only while the app is open. '}Version ${VERSION}. Unofficial score keeper, not connected with any game's publisher.</small></p></div>`;
+  const n=all().length,k=S.people?.length||0,opt=(t,d,a,l,off,bad)=>`<div class="opt"><div><b>${t}</b><small class="soft">${d}</small></div><button data-a="${a}" class="${bad?'bad':''}" ${off?'disabled':''}>${l}</button></div>`;
+  return `<header class="top"><div><h1>Game night</h1><p class="soft">What are you playing?</p></div>${syncBtn()}</header>${Object.entries(GAMES).map(([k,d])=>{const g=all(k).find(g=>!g.done);return `<button class="box" data-g="${k}" data-a="enter" data-k="${k}"><span><span><span class="big">${d.name}</span><small>${g?`${d.now(g)}. ${g.rounds.length?`${esc(list(winners(g)))} ${winners(g).length>1?'lead':'leads'}`:'Ready to start'}`:d.line}</small></span>${ART[k]}</span></button>`}).join('')}
+  <div class="in" style="padding-top:6px">${saveOk?'':'<p class="bad" style="margin-top:14px">This browser is blocking saves, so scores last only while the app is open.</p>'}<details class="drawer" id="drawer" ${drawer?'open':''}><summary>Settings and saved games<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></summary>
+  ${opt('Back up',n?`Save ${n===1?'1 game':n+' games'} to a file, for a new phone or before deleting the app`:'Nothing to back up yet','backup','Back up',!n)}${opt('Restore','Bring games back from a backup file','restore','Restore')}
+  ${opt('Recent players',k?`${k===1?'1 name':k+' names'} offered when you set up a game`:'No names saved','clearpeople','Clear',!k,1)}${opt('Saved games',n?`${n===1?'1 game':n+' games'}, plus player records`:'No games saved','cleargames','Clear all',!n,1)}
+  <p class="soft" style="border-top:1px solid var(--line);padding-top:14px;margin:0"><small>Version ${VERSION}. Everything is saved on this phone only. Unofficial score keeper, not connected with any game's publisher.</small></p></details></div>`;
 }
 const teamLine=s=>{if(!s.teams)return'';const n=s.names.map((x,i)=>x.trim()||'Player '+(i+1));return range(0,s.teams-1).map(t=>n.filter((_,i)=>i%s.teams===t).join(' & ')).join('  v  ')};
 function setupView(){
@@ -91,7 +93,7 @@ const rulesView=()=>bar('Rules at a glance')+`<div class="in">${D().rules(G())}<
 function render(top){
   const m=$('main'),y=m.scrollTop,home=S.page==='home';force=false;
   if(home)delete document.body.dataset.g;else document.body.dataset.g=S.page;
-  m.innerHTML=home?homeView():{play:playView,scores:scoresView,games:gamesView,rules:rulesView}[S.view]();m.scrollTop=top?0:y;
+  drawn=home&&drawer;m.innerHTML=home?homeView():{play:playView,scores:scoresView,games:gamesView,rules:rulesView}[S.view]();m.scrollTop=top?0:y;
   $('nav').hidden=home;for(const b of $('nav').children)b.dataset.v===S.view?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
 }
 const go=v=>{$('toast').hidden=true;S.view=v;store();render(true)};
@@ -157,14 +159,14 @@ const resize=k=>{const s=setup(),ns=D().ns,n=ns[ns.indexOf(s.names.length)+k];if
 const A={
   cleargames:()=>{const n=all().length;confirmBox(`Clear ${n===1?'the 1 saved game':`all ${n} saved games`}? This covers every game type, unfinished games and all player records. Recent player names stay.`,'Clear all games',()=>{const o=S.games,c=S.cur;S.games={};S.cur={};store();render();toast('All saved games cleared',()=>{S.games=o;S.cur=c;store();render()})})},
   clearpeople:()=>confirmBox('Clear the recent player names? Your saved games and records stay.','Clear players',()=>{const o=S.people,u=S.setup;S.people=[];S.setup=clone(u);for(const k in S.setup)S.setup[k].names=S.setup[k].names.map(()=>'');store();render();toast('Recent players cleared',()=>{S.people=o;S.setup=u;store();render()})}),
-  update:()=>checkUpdate(true),
+  sync:()=>tapSync(),
   tilem:t=>{const{d}=ctx(),w=d.words[t.i];w.m[t.j]=((w.m[t.j]||0)+1)%4;d.v=null;d.pass=false;keep();render()},
   wmul:t=>{const{d}=ctx();d.words[t.i].w=+t.x;d.v=null;d.pass=false;keep();render()},
   addword:()=>{const{d}=ctx();d.words.push({t:'',m:{},w:1});keep();render();$('wd_'+(d.words.length-1)).focus()},rmword:t=>{ctx().d.words.splice(+t.i,1);keep();render()},
   bingo:()=>{const{d}=ctx();d.bingo=!d.bingo;d.v=null;d.pass=false;keep();render()},
   pass:()=>{const{d}=ctx();d.pass=true;d.v=null;d.words=GAMES.scrabble.blank().words;d.bingo=false;save()},
   lastcount:()=>{const{d}=ctx();d.end=!d.end;keep();render(true)},
-  home:()=>{S.edit=S.ed=null;S.page='home';go('play')},
+  home:()=>{S.edit=S.ed=null;drawer=false;S.page='home';go('play')},
   enter:t=>{S.page=t.k;const g=G();if(!g||g.done||g.del){const o=all(t.k).find(g=>!g.done);o?S.cur[t.k]=o.id:delete S.cur[t.k]}go('play')},
   view:t=>{S.edit=S.ed=null;go(t.v)},less:()=>resize(-1),more:()=>resize(1),
   rm:t=>{const s=setup(),i=+t.i;s.names.splice(i,1);if(s.dealer>i)s.dealer--;fixTeams()},
@@ -204,8 +206,8 @@ const A={
   del:t=>confirmBox('Delete this game? Its scores also leave the player records.','Delete game',()=>{const o=S.games[t.g],k=S.page,was=S.cur[k];delete S.games[o.id];if(was===o.id)delete S.cur[k];store();render();toast('Game deleted',()=>{S.games[o.id]=o;if(was)S.cur[k]=was;store();render()})}),
   yes:()=>{const f=ask;ask=null;shut();f?.()},shut,undo:()=>{$('toast').hidden=true;undoFn?.()}
 };
-document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b){if(!b.disabled)A[b.dataset.a]?.(b.dataset)}else if(e.target===dlg)shut()});
-document.addEventListener('toggle',e=>{if(e.target.id==='opts')S.showOpts=e.target.open},true);
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(syncOpen&&!running&&b?.id!=='sync')closeSync();if(b){if(!b.disabled)A[b.dataset.a]?.(b.dataset)}else if(e.target===dlg)shut()});
+document.addEventListener('toggle',e=>{if(e.target.id==='drawer'){drawer=e.target.open;if(drawer&&!drawn)e.target.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});drawn=false}if(e.target.id==='opts')S.showOpts=e.target.open},true);
 document.addEventListener('input',e=>{const t=e.target;
   if(t.matches('.nm')){setup().names[+t.dataset.i]=t.value;store();if($('tm'))$('tm').textContent=teamLine(setup())}
   else if(t.matches('.wd')){const{g,d}=ctx(),w=d.words[t.dataset.i],v=t.value.toUpperCase().replace(/[^A-Z]/g,'');if(v!==t.value)t.value=v;let k=0;while(k<v.length&&v[k]===w.t[k])k++;for(const j in w.m)if(j>=k)delete w.m[j];w.t=v;d.v=null;d.pass=false;keep();
@@ -223,31 +225,44 @@ document.addEventListener('change',e=>{const t=e.target;
   if(t.matches('.pn')){const g=G(),a=g.seats||g.players,n=t.value.trim(),p=a.find(p=>p.id===t.dataset.p);if(!n||a.some(q=>q!==p&&q.name.toLowerCase()===n.toLowerCase())){t.value=p.name;return}p.name=n;remember([n]);if(g.seats)for(const u of g.players)u.name=g.seats.filter(s=>s.u===u.id).map(s=>s.name).join(' & ');touch(g);render()}
 });
 document.addEventListener('focusin',e=>{if(e.target.matches('.sc'))e.target.select()});
-document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;if(e.target.matches('.wd,.lt')){e.preventDefault();return e.target.blur()}const c=e.target.matches('.sc')?'.sc':e.target.matches('.nm')?'.nm':'';if(!c)return;e.preventDefault();const a=[...document.querySelectorAll(c)],n=a[a.indexOf(e.target)+1];if(n)n.focus();else{e.target.blur();if(c==='.sc')save()}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&syncOpen&&!running)closeSync();if(e.key!=='Enter')return;if(e.target.matches('.wd,.lt')){e.preventDefault();return e.target.blur()}const c=e.target.matches('.sc')?'.sc':e.target.matches('.nm')?'.nm':'';if(!c)return;e.preventDefault();const a=[...document.querySelectorAll(c)],n=a[a.indexOf(e.target)+1];if(n)n.focus();else{e.target.blur();if(c==='.sc')save()}});
 async function wake(){try{await navigator.wakeLock?.request('screen')}catch(e){}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.page!=='home'&&G()&&!G().done)wake()});
 
 /* ---------- offline and updates ----------
    sw.js keeps a copy of the app on the phone. When there is a connection it looks for a newer VERSION,
    stores it, and the page reloads itself as soon as nobody is typing. Games in progress are already saved. */
-let offline=false,pending='',checking=false;
-const offTxt=()=>offline?'Ready to use offline. ':'';
+let pending='',running=null,syncOpen=false,syncNote='',syncT=0;
+let net=navigator.onLine===false?'offline':'setup';
+const NET={ok:['Up to date, works offline','Check for updates','M6 12.500l4 4 8-9'],offline:['Offline, using the saved copy','Try again','M7 12h10'],setup:['Getting ready to work offline','Check for updates','M12 7v6M12 17v.01'],ready:['New version found','Refresh now','M12 17V7M7.500 11.500 12 7l4.500 4.500']};
+const syncIn=()=>{const[a,b,d]=NET[net],t=running&&syncOpen?['Checking for updates','One moment…']:syncNote?syncNote.split('|'):[a,b];return `<span aria-live="polite"><small>${t[0]}</small><b>${t[1]}</b></span><i><svg class="spin" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.500-3.800L4 9M4 4.500V9h4.500M4 13a8 8 0 0 0 14.500 3.800L20 15M20 19.500V15h-4.500"/></svg><svg class="dot ${net}" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg></i>`};
+const syncName=()=>syncOpen?'':`aria-label="App updates. ${NET[net][0]}"`;
+const syncBtn=()=>`<button class="sync ${running?'busy':''}" id="sync" data-a="sync" aria-expanded="${syncOpen}" ${syncName()}>${syncIn()}</button>`;
+/* patch in place so the circle can animate open and shut */
+const paintSync=()=>{const b=$('sync');if(!b)return;b.setAttribute('aria-expanded',syncOpen);b.classList.toggle('busy',!!running);if(syncOpen)b.removeAttribute('aria-label');else b.setAttribute('aria-label','App updates. '+NET[net][0]);
+  if(syncOpen||!b.firstChild){b.innerHTML=syncIn()}else{b.querySelector('.dot').setAttribute('class','dot '+net);b.querySelector('.dot path').setAttribute('d',NET[net][2])}};
+const closeSync=(ms=0)=>{clearTimeout(syncT);syncT=setTimeout(()=>{syncOpen=false;syncNote='';paintSync()},ms)};
+async function tapSync(){
+  if(running&&syncOpen)return;
+  if(!syncOpen){syncOpen=true;syncNote='';paintSync();if(!running)closeSync(5000);return}
+  clearTimeout(syncT);if(pending){store();return location.reload()}
+  const t=Date.now(),p=checkUpdate();paintSync();const r=await p;await new Promise(ok=>setTimeout(ok,Math.max(0,700-(Date.now()-t))));
+  if(pending)return;syncNote=r==='ok'?`Version ${VERSION}|You're up to date`:r==='offline'?'No connection|Still works offline':'Still getting ready|Try again soon';paintSync();closeSync(2600);
+}
 const idle=()=>!dlg.open&&!force&&!document.activeElement?.matches('input,select,textarea');
 const swap=()=>{if(!pending||!idle())return;try{if(sessionStorage.getItem('tried')===pending)return;sessionStorage.setItem('tried',pending)}catch(e){return}store();location.reload()};
-async function checkUpdate(manual){
-  const say=t=>manual&&toast(t),r=await navigator.serviceWorker?.getRegistration().catch(()=>null),w=r?.active;
-  if(!w)return say(location.protocol==='file:'?'Updates only work from the web address':'Offline mode is still setting up. Try again in a moment');
-  if(checking)return;checking=true;
-  const m=await new Promise(ok=>{const c=new MessageChannel();c.port1.onmessage=e=>ok(e.data);setTimeout(()=>ok({}),12000);w.postMessage('check',[c.port2])});checking=false;
-  offline=!!m.cached;if($('off'))$('off').textContent=offTxt();
-  if(m.cached&&newer(m.cached,VERSION)){pending=m.cached;swap();return}
-  say(m.online?`You're up to date on version ${VERSION}`:"Can't reach the internet, so you're on the saved copy");
+const checkUpdate=()=>running??=ask4().then(r=>{running=null;net=pending?'ready':r;paintSync();swap();return r});
+async function ask4(){
+  await 0;paintSync();const w=(await navigator.serviceWorker?.getRegistration().catch(()=>null))?.active;if(!w)return navigator.onLine===false?'offline':'setup';
+  const m=await new Promise(ok=>{const c=new MessageChannel();c.port1.onmessage=e=>ok(e.data);setTimeout(()=>ok({cached:1}),12000);w.postMessage('check',[c.port2])});
+  if(typeof m.cached==='string'&&newer(m.cached,VERSION))pending=m.cached;
+  return m.online?'ok':m.cached?'offline':'setup';
 }
 const newer=(a,b)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++)if(x[i]!==y[i])return x[i]>y[i];return false};
 if('serviceWorker'in navigator&&location.protocol.startsWith('http')){
   navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(()=>navigator.serviceWorker.ready).then(()=>checkUpdate()).catch(()=>{});
   navigator.storage?.persist?.().catch(()=>{});
-  addEventListener('online',()=>checkUpdate());document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkUpdate()});setInterval(swap,1500);
+  addEventListener('online',()=>checkUpdate());addEventListener('offline',()=>{if(!pending)net='offline';paintSync()});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkUpdate()});setInterval(swap,1500);
 }
 
 let s0=null;try{s0=JSON.parse(localStorage.getItem(KEY));if(!s0){const o=JSON.parse(localStorage.getItem(OLDKEY));if(o){s0={games:fromOld(o)};if(o.setup?.names)s0.setup={crowns:{...newSetup('crowns'),names:o.setup.names,dealer:o.setup.dealer||0}}}}}catch(e){}

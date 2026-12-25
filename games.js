@@ -1,5 +1,5 @@
 /* ---------- shared helpers ---------- */
-const VERSION='1.0.6',KEY='game-night-scores',OLDKEY='five-crowns-scorer';
+const VERSION='1.0.7',KEY='game-night-scores',OLDKEY='five-crowns-scorer';
 const $=i=>document.getElementById(i);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=n=>String(n).replace('-','−'),clone=o=>JSON.parse(JSON.stringify(o)),range=(a,b)=>Array.from({length:b-a+1},(_,i)=>a+i);
